@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-[#f3f5fb] font-sans text-slate-800 antialiased;
+  }
+  /* Помітний фокус для клавіатурної навігації */
+  :focus-visible {
+    outline: 2px solid #5f7de8;
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: #c6d3ff;
+  }
+}
+
+/* Редактор коду: моноширинний шрифт і прибрана рамка фокусу CodeMirror */
+.cm-editor {
+  font-family: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13.5px;
+}
+.cm-editor.cm-focused {
+  outline: none !important;
+}
+
+/* Тонкі смуги прокручування для темних панелей */
+.scroll-dark {
+  scrollbar-width: thin;
+  scrollbar-color: #2a3454 transparent;
+}
+.scroll-dark::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.scroll-dark::-webkit-scrollbar-thumb {
+  background: #2a3454;
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,111 @@
+
+services:
+  # PostgreSQL
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-codesphere}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codesphere_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-codesphere}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-codesphere}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-codesphere_pass}
+      PGDATABASE: ${POSTGRES_DB:-codesphere}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-7}
+      BACKUP_INITIAL_DELAY_SECONDS: ${BACKUP_INITIAL_DELAY_SECONDS:-60}
+    volumes:
+      - ./backups:/backups
+      - ./scripts/backup-loop.sh:/backup-loop.sh:ro
+    entrypoint: ["sh", "/backup-loop.sh"]
+
+  sandbox-node:
+    build:
+      context: ./sandbox
+      dockerfile: Dockerfile.node
+    image: codesphere-sandbox-node:latest
+    entrypoint: ["true"]
+    restart: "no"
+
+  sandbox-python:
+    build:
+      context: ./sandbox
+      dockerfile: Dockerfile.python
+    image: codesphere-sandbox-python:latest
+    entrypoint: ["true"]
+    restart: "no"
+
+  sandbox-cpp:
+    build:
+      context: ./sandbox
+      dockerfile: Dockerfile.cpp
+    image: codesphere-sandbox-cpp:latest
+    entrypoint: ["true"]
+    restart: "no"
+
+  #  Backend
+  server:
+    build: ./server
+    image: codesphere-server:latest
+    init: true
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      sandbox-node:
+        condition: service_completed_successfully
+      sandbox-python:
+        condition: service_completed_successfully
+      sandbox-cpp:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-codesphere}:${POSTGRES_PASSWORD:-codesphere_pass}@db:5432/${POSTGRES_DB:-codesphere}?schema=public"
+      JWT_SECRET: ${JWT_SECRET:-codesphere-dev-secret-change-me}
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      SANDBOX_MAX_PARALLEL: ${SANDBOX_MAX_PARALLEL:-2}
+      SANDBOX_CPUS: ${SANDBOX_CPUS:-1.0}
+    volumes:
+      # Docker-сокет хоста: сервер створює через нього короткоживучі sandbox-контейнери.
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  #  Frontend
+  client:
+    build: ./client
+    image: codesphere-client:latest
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - "3000:80"
+
+volumes:
+  pgdata:

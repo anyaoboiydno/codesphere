@@ -1,0 +1,161 @@
+// Схема реляційної БД CodeSphere 
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  TEACHER
+  ADMIN
+}
+
+enum Language {
+  JAVASCRIPT
+  PYTHON
+  CPP
+}
+
+enum SubmissionStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  COMPILATION_ERROR
+  SYSTEM_ERROR
+}
+
+enum TestStatus {
+  PASSED
+  WRONG_ANSWER
+  COMPILATION_ERROR
+  TIME_LIMIT_EXCEEDED
+  MEMORY_LIMIT_EXCEEDED
+  RUNTIME_ERROR
+}
+
+/// Обліковий запис користувача
+model User {
+  id           Int          @id @default(autoincrement())
+  email        String       @unique
+  name         String
+  passwordHash String
+  role         Role         @default(STUDENT)
+  /// Заблокований користувач не може увійти і втрачає всі активні сесії
+  blocked      Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  labs         Lab[]
+  submissions  Submission[]
+  sessions     Session[]
+  drafts       Draft[]
+}
+
+model Session {
+  id        String    @id
+  userId    Int
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userAgent String?
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  @@index([userId])
+}
+
+/// Лабораторна 
+model Lab {
+  id            Int          @id @default(autoincrement())
+  title         String
+  description   String
+  deadline      DateTime?
+  /// Time Limit на один тест-кейс, мілісекунди
+  timeLimitMs   Int          @default(2000)
+  /// Memory Limit на один тест-кейс, мегабайти
+  memoryLimitMb Int          @default(128)
+  languages     Language[]
+  published     Boolean      @default(true)
+  authorId      Int
+  author        User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  testCases     TestCase[]
+  submissions   Submission[]
+  drafts        Draft[]
+
+  @@index([authorId])
+}
+
+model TestCase {
+  id             Int          @id @default(autoincrement())
+  labId          Int
+  lab            Lab          @relation(fields: [labId], references: [id], onDelete: Cascade)
+  title          String       @default("")
+  input          String
+  expectedOutput String
+  /// true — приклад, видимий студенту; false — приватний тест для оцінювання
+  isPublic       Boolean      @default(false)
+  /// Кількість балів за проходження тесту
+  points         Int          @default(10)
+  position       Int          @default(0)
+  results        TestResult[]
+
+  @@index([labId])
+}
+
+model Submission {
+  id         Int              @id @default(autoincrement())
+  userId     Int
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  labId      Int
+  lab        Lab              @relation(fields: [labId], references: [id], onDelete: Cascade)
+  language   Language
+  code       String
+  status     SubmissionStatus @default(PENDING)
+  score      Int              @default(0)
+  maxScore   Int              @default(0)
+  compileLog String?
+  errorLog   String?
+  createdAt  DateTime         @default(now())
+  finishedAt DateTime?
+  results    TestResult[]
+
+  @@index([userId, labId])
+  @@index([labId])
+  @@index([status])
+}
+
+/// Деталізований результат одного тесту в межах рішення
+model TestResult {
+  id           Int        @id @default(autoincrement())
+  submissionId Int
+  submission   Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  testCaseId   Int
+  testCase     TestCase   @relation(fields: [testCaseId], references: [id], onDelete: Cascade)
+  status       TestStatus
+  timeMs       Int        @default(0)
+  memoryKb     Int        @default(0)
+  points       Int        @default(0)
+  actualOutput String?
+  stderr       String?
+
+  @@index([submissionId])
+}
+
+/// Збережена чернетка коду 
+model Draft {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  labId     Int
+  lab       Lab      @relation(fields: [labId], references: [id], onDelete: Cascade)
+  language  Language
+  code      String
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, labId, language])
+}
